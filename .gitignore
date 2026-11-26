@@ -57,3 +57,11 @@ rtl/vivado/
 
 simulator/src/iterative_refinement_plots.py
 simulator/src/iterative_refinement/
+# bw_sim
+simulator/bw_sim/.picmus_cache/
+**/__pycache__/
+docs/paper/*.aux
+docs/paper/*.log
+docs/paper/*.fls
+docs/paper/*.pdf
+docs/paper/*.fdb_latexmk

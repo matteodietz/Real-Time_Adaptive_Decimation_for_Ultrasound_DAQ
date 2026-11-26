@@ -24,9 +24,8 @@ module top #(
     parameter integer COUNTER_WIDTH = 16,
     parameter integer SAMPLE_COUNT_WIDTH = 16,
     
-    // --- Bandwidth Detection Parameters ---
+    // --- Config Bin-Index Width (config_loader format) ---
     parameter integer FREQ_BIN_WIDTH = 5,
-    parameter logic [POWER_WIDTH-1:0] THRESHOLD_DROP = 8'h1E,  // 30dB
     
     // --- Config Loader Parameters ---
     parameter integer CONFIG_DATA_WIDTH = 16,  // Max(PHASE_WIDTH, FREQ_BIN_WIDTH)
@@ -53,26 +52,12 @@ module top #(
     input  logic signed [IQ_WIDTH-1:0] q_sample_i,
     input  logic signed [WINDOW_WIDTH-1:0] window_coeff_i,
     
-    // --- Outputs ---    
-    // Threshold status
-    output logic threshold_ok_o,
-    
-    // Left edge outputs
-    output logic [FREQ_BIN_WIDTH-1:0] f1_left_o,
-    output logic [FREQ_BIN_WIDTH-1:0] f2_left_o,
-    output logic [POWER_WIDTH-1:0] L1_left_o,
-    output logic [POWER_WIDTH-1:0] L2_left_o,
-    
-    // Right edge outputs
-    output logic [FREQ_BIN_WIDTH-1:0] f1_right_o,
-    output logic [FREQ_BIN_WIDTH-1:0] f2_right_o,
-    output logic [POWER_WIDTH-1:0] L1_right_o,
-    output logic [POWER_WIDTH-1:0] L2_right_o,
-
-    output logic [POWER_WIDTH-1:0] abs_threshold_o,
-    
-    // Valid output (bandwidth detection complete)
-    output logic valid_o
+    // --- Outputs: log power of all bins, per window ---
+    // Max / edge finding runs on the APU; the edge detector is no longer part
+    // of the core (bandwidth_edge_detector.sv is kept as an optional module).
+    output logic [POWER_WIDTH-1:0] db_power_o[NUM_BINS],
+    output logic valid_o,                // db_power_o valid (all bins computed)
+    output logic busy_o                  // Pipeline busy (accumulating)
 );
 
     //--------------------------------------------------------------------------
@@ -81,27 +66,13 @@ module top #(
     
     // Configuration arrays from config_loader
     logic [PHASE_WIDTH-1:0] freq_steps[NUM_BINS];
-    logic [FREQ_BIN_WIDTH-1:0] freq_bin[NUM_BINS];
+    logic [FREQ_BIN_WIDTH-1:0] freq_bin[NUM_BINS];  // unused since the edge detector moved to the APU
     logic config_valid;
     
     // Spectral Power Estimator Outputs
     logic [POWER_WIDTH-1:0] db_power[NUM_BINS];
     logic dft_valid;
     logic dft_busy;
-    
-    // Bandwidth Edge Detector Outputs
-    logic [FREQ_BIN_WIDTH-1:0] f1_left;
-    logic [FREQ_BIN_WIDTH-1:0] f2_left;
-    logic [POWER_WIDTH-1:0] L1_left;
-    logic [POWER_WIDTH-1:0] L2_left;
-    logic [FREQ_BIN_WIDTH-1:0] f1_right;
-    logic [FREQ_BIN_WIDTH-1:0] f2_right;
-    logic [POWER_WIDTH-1:0] L1_right;
-    logic [POWER_WIDTH-1:0] L2_right;
-    logic [POWER_WIDTH-1:0] abs_threshold;
-    logic bw_valid;
-    logic bw_busy;
-    logic threshold_ok;
 
     localparam integer STAGE1_WIDTH = 24;
     
@@ -166,53 +137,14 @@ module top #(
         .busy_o         (dft_busy)
     );
     
-    // 2. Bandwidth Edge Detector
-    bandwidth_edge_detector #(
-        .POWER_WIDTH        (POWER_WIDTH),
-        .POWER_FRAC         (POWER_FRAC),
-        .THRESHOLD_DROP     (THRESHOLD_DROP),
-        .FREQ_BIN_WIDTH     (FREQ_BIN_WIDTH),
-        .NUM_BINS           (NUM_BINS)
-    ) u_bandwidth_edge_detector (
-        .clk_i          (clk_i),
-        .rst_ni         (rst_ni),
-        .valid_i        (dft_valid),
-        .db_power_i     (db_power),
-        .freq_bin_i     (freq_bin),
-        .f1_left_o      (f1_left),
-        .f2_left_o      (f2_left),
-        .L1_left_o      (L1_left),
-        .L2_left_o      (L2_left),
-        .f1_right_o     (f1_right),
-        .f2_right_o     (f2_right),
-        .L1_right_o     (L1_right),
-        .L2_right_o     (L2_right),
-        .abs_threshold_o(abs_threshold),
-        .valid_o        (bw_valid),
-        .threshold_ok_o (threshold_ok),
-        .busy_o         (bw_busy)
-    );
-    
     //--------------------------------------------------------------------------
     // Output Assignments
     //--------------------------------------------------------------------------
     
     assign config_valid_o = config_valid;
 
-    assign threshold_ok_o = threshold_ok;
-    
-    assign f1_left_o = f1_left;
-    assign f2_left_o = f2_left;
-    assign L1_left_o = L1_left;
-    assign L2_left_o = L2_left;
-    
-    assign f1_right_o = f1_right;
-    assign f2_right_o = f2_right;
-    assign L1_right_o = L1_right;
-    assign L2_right_o = L2_right;
-
-    assign abs_threshold_o = abs_threshold;
-    
-    assign valid_o = bw_valid;
+    assign db_power_o = db_power;
+    assign valid_o    = dft_valid;
+    assign busy_o     = dft_busy;
 
 endmodule

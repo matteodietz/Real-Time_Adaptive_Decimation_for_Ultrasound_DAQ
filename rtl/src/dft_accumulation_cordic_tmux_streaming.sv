@@ -246,6 +246,9 @@ module dft_accumulation_cordic_tmux_streaming #(
         logic signed [IQ_WIDTH+WINDOW_WIDTH-1:0] mult_real_full;
         logic signed [IQ_WIDTH+WINDOW_WIDTH-1:0] mult_imag_full;
         localparam int TRUNC_BITS = (IQ_WIDTH + WINDOW_WIDTH) - STAGE1_WIDTH;
+        // +1/2 LSB of the kept result (round half up). Written as a positive
+        // integer: 1'sb1 is a signed -1, so (1'sb1 << n) would subtract.
+        localparam logic signed [IQ_WIDTH+WINDOW_WIDTH-1:0] ROUND_HALF = 1 << (TRUNC_BITS-1);
 
         x_weighted_real_d = x_weighted_real_q;
         x_weighted_imag_d = x_weighted_imag_q;
@@ -259,8 +262,8 @@ module dft_accumulation_cordic_tmux_streaming #(
             mult_imag_full = $signed(q_sample_i) * $signed(window_coeff_i);
 
             // Round and Truncate
-            x_weighted_real_d = (mult_real_full + (1'sb1 << (TRUNC_BITS-1))) >>> TRUNC_BITS;
-            x_weighted_imag_d = (mult_imag_full + (1'sb1 << (TRUNC_BITS-1))) >>> TRUNC_BITS;
+            x_weighted_real_d = (mult_real_full + ROUND_HALF) >>> TRUNC_BITS;
+            x_weighted_imag_d = (mult_imag_full + ROUND_HALF) >>> TRUNC_BITS;
 
             windowed_sample_valid_d = 1'b1;
             windowed_last_sample_d = last_sample_i;

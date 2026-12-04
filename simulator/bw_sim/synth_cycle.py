@@ -129,14 +129,18 @@ def plot_cycle(model: SpectrumModel, cfg: ApuConfig = ApuConfig(), seed: int = 0
 
 def plot_cycle_view(view: PlotView, cfg: ApuConfig, res: CycleResult, trace: list[dict],
                     seed: int, *, compact: bool = False, container=None,
-                    legend: bool = True, title: str | None = None):
+                    legend: bool = True, title: str | None = None,
+                    style: dict | None = None):
     """One cycle, frame by frame.
 
     ``compact``: one row, only the averaged panel of each frame (frame 1:
     peak and threshold, frames 2 and 3: the edges). ``container``: draw into
     this figure or subfigure (e.g. one row of a stacked sequence) instead of a
     new figure; ``legend=False`` leaves the legend to the caller
-    (``figure_legend``); ``title`` replaces the default title.
+    (``figure_legend``); ``title`` replaces the default title. ``style``
+    overrides the colours of the averaged panels (e.g. one colour per platform
+    in ``tracking``): keys ``fft_color``, ``fft_alpha``, ``fft_lw`` (full-FFT
+    curve), ``true_color`` (true edges, dashed), ``est_color`` (estimated edges).
 
     Top row, frame 1 (PEAK): one panel per window -- the window's dense
     spectrum and the 24 sparse bins as the FPGA reports them -- and a last
@@ -186,6 +190,8 @@ def plot_cycle_view(view: PlotView, cfg: ApuConfig, res: CycleResult, trace: lis
                      for r in range(len(peak_tr), n_rows)]
     ylabel = "normalized power [dB]"
     font = COMPACT_FONT if compact else 10
+    st = dict(fft_color="C0", fft_alpha=0.8, fft_lw=1.4, true_color="C3", est_color="C3")
+    st.update(style or {})
 
     def edge_text(left, right, mark):
         return (rf"$f_l^{{{mark}}} = {left / MHZ:.2f}$, "
@@ -200,7 +206,8 @@ def plot_cycle_view(view: PlotView, cfg: ApuConfig, res: CycleResult, trace: lis
                label="bin frequencies")
         if averaged:
             for j, fe in enumerate((lo, hi)):
-                a.axvline(fe / MHZ, color="C3", ls="--", lw=0.9,
+                a.axvline(fe / MHZ, color=st["true_color"], ls="--",
+                          lw=0.9 if style is None else 1.6,
                           label="true edges" if j == 0 else None)
         a.set_ylim(view.y_floor, 12)
         a.set_xlim(f[0] / MHZ, f[-1] / MHZ)
@@ -222,7 +229,8 @@ def plot_cycle_view(view: PlotView, cfg: ApuConfig, res: CycleResult, trace: lis
 
     def mean_curve(a, k, n_w):
         a.plot(f / MHZ, u(np.mean([view.dense(k, w) for w in range(n_w)], axis=0)),
-               color="C0", lw=1.4, alpha=0.8, label="full FFT")
+               color=st["fft_color"], lw=st["fft_lw"], alpha=st["fft_alpha"],
+               label="full FFT")
 
     # ---------------- frame 1: PEAK -----------------------------------------
     for top, t0 in zip(peak_rows, peak_tr):
@@ -311,7 +319,7 @@ def plot_cycle_view(view: PlotView, cfg: ApuConfig, res: CycleResult, trace: lis
                 draw_reports(a, t, w, win_colors[w % len(win_colors)])
         threshold_line(a, t["threshold"], off)
         for j, fe in enumerate((t["f_left"], t["f_right"])):
-            a.axvline(fe / MHZ, color="C3", lw=1.6,
+            a.axvline(fe / MHZ, color=st["est_color"], lw=1.6,
                       label="estimated edges" if j == 0 else None)
         if not compact:
             axes[0].set_ylabel(ylabel, fontsize=font)

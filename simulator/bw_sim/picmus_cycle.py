@@ -359,8 +359,11 @@ def run_picmus(configs: Sequence[ApuConfig], *, dataset: str = "contrast_speckle
 def plot_picmus_cycle(cfg: ApuConfig, seed: int = 0, *, dataset: str = "contrast_speckle",
                       depth_cm: float = 0.5, nperseg: int = 256, angle_stride: int = 1,
                       compact: bool = False, a0: int | None = None, c0: int | None = None,
-                      container=None, legend: bool = True, title: str | None = None):
+                      container=None, legend: bool = True, title: str | None = None,
+                      style: dict | None = None, span_hz: float | None = None):
     """One cycle, frame by frame -- the same figure as ``synth_cycle --plot``.
+    ``span_hz``: fixed x range +/-span around 0 Hz (default: around the band).
+
 
     Dense curves: the window's |A(f)|^2 through the same Hann/DFT (what the
     sparse bins sample, before quantisation); the averaged panels show the
@@ -381,6 +384,8 @@ def plot_picmus_cycle(cfg: ApuConfig, seed: int = 0, *, dataset: str = "contrast
     span = 1.6 * max(ref.f_hi - ref.centre, ref.centre - ref.f_lo, hi - ref.centre,
                      ref.centre - lo)
     f = np.linspace(ref.centre - span, ref.centre + span, 1500)
+    if span_hz is not None:
+        f = np.linspace(-span_hz, span_hz, 1500)
     peak = truth.mean_pow.max()
     view = PlotView(
         f=f, expected=np.interp(f, truth.f_hz, truth.mean_pow) / peak,
@@ -393,7 +398,7 @@ def plot_picmus_cycle(cfg: ApuConfig, seed: int = 0, *, dataset: str = "contrast
         fs=ref.fs,
         quant_offset=QUANT_CENTRE_UNITS)
     fig = plot_cycle_view(view, cfg, res, trace, seed, compact=compact,
-                          container=container, legend=legend, title=title)
+                          container=container, legend=legend, title=title, style=style)
     return fig, res, ref, truth, src
 
 

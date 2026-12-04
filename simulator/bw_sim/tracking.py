@@ -192,14 +192,16 @@ def plot_tracking(tp_recs, pm_recs, tp_cfg, pm_cfg, *, show: int, dataset: str,
                             for line in description.split("\n"))
     n_desc = description.count("\n") + 1
     from matplotlib.colors import to_rgba
-    fig = plt.figure(figsize=(14.5, 15.5 + 0.22 * n_desc), layout="constrained")
+    fig = plt.figure(figsize=(14.5, 9.6 + 0.22 * n_desc), layout="constrained")
     top, _gap, cycles, bottom = fig.subfigures(
-        4, 1, height_ratios=[1.15, 0.12, 2.0, 0.09 + 0.04 * n_desc])
+        4, 1, height_ratios=[0.85, 0.07, 1.55, 0.13 + 0.04 * n_desc])
     # one box behind both cycle rows, in the colour of the cycle band; the
     # axes keep their white background
     cycles.set_facecolor(to_rgba(C_SHOW, SHOW_ALPHA))
-    row_tp, row_pm = cycles.subfigures(2, 1)
-    for sf in (row_tp, row_pm):
+    # right spacer column: a little purple margin right of the cycle panels
+    cells = cycles.subfigures(2, 2, width_ratios=[1.0, 0.03])
+    row_tp, row_pm = cells[0, 0], cells[1, 0]
+    for sf in cells.flat:
         sf.set_facecolor("none")
     ax = top.subplots(1, 1)
 
@@ -220,14 +222,17 @@ def plot_tracking(tp_recs, pm_recs, tp_cfg, pm_cfg, *, show: int, dataset: str,
 
     r = tp_recs[show]
     tp_row(row_tp, r, STYLE_TP)
-    row_tp.suptitle("TinyProbe", fontsize=FONT)
+    row_tp.suptitle("TinyProbe", fontsize=FONT + 4)
     r = pm_recs[show]
     plot_picmus_cycle(pm_cfg, 0, dataset=dataset, depth_cm=depth_cm, compact=True,
                       a0=r["a0"], c0=element, container=row_pm, legend=False, title="",
                       style=STYLE_PM, span_hz=SPAN_HZ)
-    row_pm.suptitle("PICMUS", fontsize=FONT)
+    row_pm.suptitle("PICMUS", fontsize=FONT + 4)
     for a_ in row_tp.get_axes() + row_pm.get_axes():
         a_.set_xticks(np.arange(-int(SPAN_HZ // MHZ), int(SPAN_HZ // MHZ) + 1))
+        a_.set_yticks(np.arange(-60, 1, 20))
+    for row in (row_tp, row_pm):     # short label: the panels are too low for the long one
+        row.get_axes()[0].set_ylabel("power [dB]", fontsize=FONT)
 
 
     # one legend for the cycle rows (grey where the colour is per platform),

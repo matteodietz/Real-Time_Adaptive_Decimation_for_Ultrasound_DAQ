@@ -476,6 +476,18 @@ def outer_crossings(f: np.ndarray, u: np.ndarray, threshold: float,
 # decimation
 # ---------------------------------------------------------------------------
 
+def decimation_fmax(f_lo: float, f_hi: float, fs_in: float, oversample: float = 2.0,
+                    step: float = 0.25, m_max: float = 63.75) -> float:
+    """The paper's rule: M = floor_step(fs_in / (2 * oversample * f_max)),
+    f_max = max(|f_lo|, |f_hi|) (complex baseband, no re-centring), rounded
+    down to the AFE's decimation grid (AFE58JD48: 1..63 in steps of 0.25)."""
+    f_max = max(abs(f_lo), abs(f_hi))
+    if not np.isfinite(f_max) or f_max <= 0:
+        return 1.0
+    m = np.floor(fs_in / (2.0 * oversample * f_max) / step) * step
+    return float(min(max(m, 1.0), m_max))
+
+
 def max_decimation(bandwidth_hz: float, fs: float) -> int:
     """Largest integer decimation that still satisfies Nyquist.
 
@@ -563,6 +575,35 @@ class FpgaSource:
     def measure(self, freq_hz: np.ndarray, frame: int, window: int) -> WindowResult:
         w = window if self.offsets is None else int(self.offsets[frame]) + window
         return process_window(_averaged(self.data, self.m_ch, w), freq_hz, self.fs, self.hw)
+
+
+class HwSource:
+    """Any source with ``iq(frame, window)`` (``PicmusSystemSource``,
+    ``tinyprobe.AModeSource``, ...) measured through the bit-exact FPGA
+    pipeline (``fpga_model.process_window``: Q2.14 input at the constant
+    ``hw.fixed_gain``, Q2.14 Hann, 16-bit phase, CORDIC as ideal Q2.14,
+    Q8.28 accumulator with wrap, 18-bit clip, 3*floor(log2)). Counts input
+    saturation and accumulator overflow so a run can report them."""
+
+    def __init__(self, base, fs: float, hw: HardwareConfig = HardwareConfig(agc_peak=None)):
+        if hw.agc_peak is not None:
+            raise ValueError("per-window AGC breaks the cycle; use agc_peak=None")
+        self.base, self.fs, self.hw = base, fs, hw
+        self.windows = self.saturated = self.overflowed = 0
+
+    def iq(self, frame: int, window: int) -> np.ndarray:
+        return self.base.iq(frame, window)
+
+    def measure(self, freq_hz: np.ndarray, frame: int, window: int) -> WindowResult:
+        x = self.base.iq(frame, window)
+        lim = (1 << (self.hw.IQ_WIDTH - 1 - self.hw.IQ_FRAC))       # Q2.14 full scale
+        g = self.hw.fixed_gain
+        self.windows += 1
+        self.saturated += bool(np.any(np.abs(x.real * g) >= lim)
+                               or np.any(np.abs(x.imag * g) >= lim))
+        r = process_window(x, np.asarray(freq_hz, dtype=float), self.fs, self.hw)
+        self.overflowed += r.overflowed
+        return r
 
 
 def run_cycle(

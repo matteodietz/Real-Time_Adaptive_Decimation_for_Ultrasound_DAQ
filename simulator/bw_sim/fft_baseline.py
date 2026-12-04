@@ -41,8 +41,8 @@ import numpy as np
 from .apu import (ApuConfig, _peak_from_linear, max_decimation, outer_crossings,
                   to_linear, to_units)
 
-__all__ = ["FftEstimate", "fft_grid", "fft_estimate", "compare", "add_fft_columns",
-           "FFT_COLUMNS"]
+__all__ = ["FftEstimate", "fft_grid", "fft_estimate", "fft_reference_float", "compare",
+           "add_fft_columns", "FFT_COLUMNS"]
 
 
 @dataclass(frozen=True)
@@ -106,6 +106,39 @@ def fft_estimate(source, cfg: ApuConfig, fs: float, matched: bool = False) -> Ff
     return FftEstimate(f_hz=f, units=units, peak_units=peak, threshold=thr,
                        f_lo=float(f_lo), f_hi=float(f_hi), bw=float(bw),
                        decimation=d, clipped=clipped)
+
+
+def fft_reference_float(source, cfg: ApuConfig, fs: float,
+                        peak_windows: Sequence[tuple[int, int]] | None = None,
+                        edge_windows: Sequence[tuple[int, int]] | None = None,
+                        ) -> tuple[float | None, float | None]:
+    """Frame-matched FFT reference in floating point, no quantisation anywhere:
+    the N-point FFT of every window (periodic Hann, as the hardware), |X|^2
+    averaged per bin (linear), P_max = the cycle's peak rule on the
+    ``peak_windows`` (default: frame 1's), P_th = P_max - P_drop without
+    rounding, in the APU's log units (3 log2, 1 unit = 1.003 dB, so the drop is
+    the same 30.1 dB), edges = the outermost crossings of the averaged
+    ``edge_windows`` (default: frame 3's; log-linear interpolation). Windows are
+    (frame, window) pairs; needs ``source.iq(frame, window)``. Returns
+    (f_lo, f_hi), None for a side without a crossing."""
+    n = cfg.nperseg
+    w = np.hanning(n + 1)[:-1]                       # periodic Hann
+    f = fft_grid(fs, n)
+    if peak_windows is None:
+        peak_windows = [(0, k) for k in range(cfg.m_win)]
+    if edge_windows is None:
+        edge_windows = [(2, k) for k in range(cfg.m_win_edge)]
+
+    def mean_pow(used):
+        return np.mean([np.abs(np.fft.fftshift(np.fft.fft(source.iq(fr, k) * w))) ** 2
+                        for fr, k in used], axis=0)
+
+    db = lambda p: 3.0 * np.log2(np.maximum(p, 1e-300))         # the APU's units
+    peak_lin = np.sort(mean_pow(peak_windows))
+    k = cfg.peak_k if cfg.peak_estimator == "topk" else \
+        {"argmax": 1, "top2": 2, "top3": 3}.get(cfg.peak_estimator, 1)
+    p_max = db(peak_lin[-k:].mean())
+    return outer_crossings(f, db(mean_pow(edge_windows)), p_max - cfg.threshold_drop)
 
 
 def compare(res, est: FftEstimate, fs: float, bw_true: float | None = None,
